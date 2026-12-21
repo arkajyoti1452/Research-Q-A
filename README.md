@@ -24,6 +24,7 @@ The worker is deliberately separate from Vercel request execution so PDF extract
 ## Environment variables
 
 - `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`: browser-safe Supabase project settings.
+- `NEXT_PUBLIC_SITE_URL`: canonical app URL used by password recovery redirects (set to the deployed Vercel URL in production).
 - `SUPABASE_SERVICE_ROLE_KEY`: server/worker only; never expose to browser or commit.
 - `GEMINI_API_KEY`: server/worker only.
 - `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`: model names, with defaults in the app.
@@ -43,7 +44,7 @@ Vercel deploys Next.js projects from an imported Git repository or the Vercel CL
 
 ## Limits and verification
 
-Scanned PDFs are detected and marked failed with a clear OCR-not-configured reason; no OCR service is silently invoked. Very large embedding jobs are synchronous within the worker endpoint, so deploy with an appropriate Render instance/timeout and add a durable queue before high-volume use. The SQL schema and worker both use 1536-dimensional Gemini embeddings; keep worker output dimensionality and schema aligned.
+Scanned PDFs are detected and marked failed with a clear OCR-not-configured reason; no OCR service is silently invoked. Very large embedding jobs are synchronous within the worker endpoint, so deploy with an appropriate Render instance/timeout and add a durable queue before high-volume use. Render Free services sleep when idle, so the first request can be delayed while the instance wakes; an always-on plan removes that cold-start delay. Embeddings are grouped in requests of 24 and chunk rows are written in groups of 100. The SQL schema and worker both use 1536-dimensional Gemini embeddings; keep worker output dimensionality and schema aligned.
 
 Local verification: `npm run typecheck` and `npm run build` passed on 2026-12-20. Live Supabase/Gemini connectivity and cloud deployment have not been verified. Apply the migrations and complete the deployment checklist before treating the production app as verified.
 

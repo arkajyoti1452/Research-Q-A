@@ -164,3 +164,43 @@ button:disabled{cursor:not-allowed}
 .paper-info .paper-error{margin-top:4px;color:#a24742;font-size:10px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}html[data-theme="dark"] .paper-info .paper-error{color:#e49b95}
 .list-card:has(.paper-actions[open]){overflow:visible}.paper-actions{position:relative;flex:0 0 auto}.paper-actions>summary{display:grid;width:32px;height:32px;place-items:center;border:1px solid transparent;border-radius:8px;color:var(--muted);list-style:none;cursor:pointer}.paper-actions>summary::-webkit-details-marker{display:none}.paper-actions>summary:hover,.paper-actions[open]>summary{border-color:var(--line);background:var(--surface);color:var(--ink)}.paper-actions-menu{position:absolute;z-index:40;top:calc(100% + 5px);right:0;display:grid;width:188px;gap:2px;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:var(--shadow-float)}.paper-actions-menu button{display:flex;align-items:center;gap:9px;width:100%;min-height:34px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--ink);text-align:left;font-size:10px;cursor:pointer}.paper-actions-menu button:hover:not(:disabled){background:var(--blue-soft)}.paper-actions-menu button:disabled{color:var(--muted);opacity:.55}.paper-actions-menu button.menu-danger{margin-top:3px;border-top:1px solid var(--line);border-radius:0 0 6px 6px;padding-top:4px;color:#a24742}
 .explain-dialog{gap:0}.explain-form{display:grid;gap:8px;padding:14px 16px 8px}.explain-form label{color:var(--ink);font-size:11px;font-weight:620}.explain-form textarea{min-height:90px;max-height:220px;resize:vertical;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink);font:inherit;font-size:11px;line-height:1.6}.explain-form textarea:focus{outline:0;border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 13%,transparent)}.explain-form .primary{justify-self:start}.explain-dialog>.summary-loading,.explain-dialog>.summary-error{margin:8px 16px}.explanation-output{padding-top:10px}
+
+/* Give desktop pages more room and keep assistant text comfortably readable. */
+@media (min-width: 1200px) {
+  body { font-size: 16px; }
+  .sidebar { height: 76px; min-height: 76px; padding-inline: clamp(24px, 3.5vw, 60px); gap: 10px; }
+  .brand { font-size: 20px; margin-right: 18px; }
+  .sidebar > .nav-item { height: 44px; gap: 9px; padding-inline: 12px; font-size: 13px; }
+  .sidebar > .nav-item svg { width: 18px; height: 18px; }
+  .content { width: min(100%, 1640px); max-width: 1640px; padding: 42px clamp(28px, 3.5vw, 64px) 82px; }
+  .heading-row h1 { font-size: 34px; }
+  .heading-row .sub { font-size: 15px; }
+  .eyebrow { font-size: 11px; }
+  .assistant-heading { margin-bottom: 24px; }
+  .assistant-heading h1 { font-size: 40px; }
+  .assistant-heading .sub { font-size: 15px; }
+  .assistant-layout { height: min(800px, calc(100dvh - 205px)); min-height: 600px; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; }
+  .chat-history { padding: 18px; }
+  .new-chat-button { min-height: 46px; font-size: 14px; }
+  .history-search { height: 42px; }
+  .history-search input { font-size: 14px; }
+  .history-caption { font-size: 10px; }
+  .history-entry > button:first-child span { font-size: 13px; }
+  .chat-sourcebar { min-height: 60px; gap: 12px; padding: 10px 16px; }
+  .chat-sourcebar .primary { min-height: 40px; padding-inline: 14px; font-size: 13px; }
+  .selected-source-label { font-size: 12px; }
+  .chat-panel .chat-body { padding: 26px clamp(24px, 3.5vw, 58px) 18px; }
+  .message { max-width: min(80%, 860px); }
+  .bubble { padding: 15px 18px; font-size: 15px; line-height: 1.72; }
+  .bubble h3 { font-size: 16px; }
+  .ask-form { gap: 10px; padding: 16px 0 20px; }
+  .ask-form input { height: 52px; padding-inline: 16px; font-size: 15px; }
+  .ask-form textarea { min-height: 54px; padding: 14px 16px; font-size: 15px; }
+  .ask-form .primary { height: 50px; min-width: 72px; padding-inline: 17px; font-size: 14px; }
+  .section-head h2 { font-size: 18px; }
+  .stat span, .stat small { font-size: 13px; }
+  .stat b { font-size: 30px; }
+  .quick-card h3 { font-size: 16px; }
+  .quick-card p { font-size: 13px; }
+  .quick-link { font-size: 13px; }
+}

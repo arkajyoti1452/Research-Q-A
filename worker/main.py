@@ -35,7 +35,7 @@ def chunks_for_pages(pages: list[tuple[int,str]], size=1400, overlap=180):
     if carry.strip():out.append({"chunk_index":idx,"page_start":start_page,"page_end":pages[-1][0] if pages else start_page,"content":carry.strip()})
     return out
 
-def embed_many(client: Any,texts: list[str],batch_size: int=16)->list[list[float]]:
+def embed_many(client: Any,texts: list[str],batch_size: int=24)->list[list[float]]:
     model=os.getenv("GEMINI_EMBEDDING_MODEL","gemini-embedding-001")
     batches=[texts[start:start+batch_size] for start in range(0,len(texts),batch_size)]
     def embed_batch(batch: list[str])->list[list[float]]:
@@ -94,7 +94,7 @@ def process(job:ProcessJob,x_worker_secret:str|None=Header(default=None)):
         records=[{"paper_id":job.paper_id,"user_id":job.user_id,**piece,"embedding":vector} for piece,vector in zip(pieces,vectors)]
         update_status(supabase,job.paper_id,{"status":"indexing"},{"status":"indexing"})
         supabase.table("document_chunks").delete().eq("paper_id",job.paper_id).execute()
-        for offset in range(0,len(records),50): supabase.table("document_chunks").insert(records[offset:offset+50]).execute()
+        for offset in range(0,len(records),100): supabase.table("document_chunks").insert(records[offset:offset+100]).execute()
         update_status(supabase,job.paper_id,{"status":"completed","error_message":None},{"status":"completed","completed_at":"now()","error_message":None})
         print(f"[worker] paper processed: pages={len(document)} chunks={len(records)} download={downloaded-started:.2f}s extract={extracted-downloaded:.2f}s embed={embedded-extracted:.2f}s index={time.perf_counter()-embedded:.2f}s total={time.perf_counter()-started:.2f}s")
         return {"status":"completed","paper_id":job.paper_id,"pages":len(document),"chunks":len(records),"sha256":digest}
