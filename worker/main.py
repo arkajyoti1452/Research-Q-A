@@ -3,7 +3,7 @@ from email.message import EmailMessage
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 import fitz
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 from supabase import create_client
 from google import genai
@@ -107,11 +107,17 @@ def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
             with smtplib.SMTP(host,port,timeout=20) as smtp:
                 if use_tls: smtp.starttls()
                 smtp.login(username,password);smtp.send_message(message)
+    except Exception as exc:
+        raise RuntimeError("Email delivery failed") from exc
+
+def deliver_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
+    try:
+        send_auth_email(recipient,subject,text,html)
     except Exception:
-        raise HTTPException(status_code=502, detail="Email delivery failed")
+        print("[auth-email] delivery failed")
 
 @app.post("/auth/send-email-hook")
-async def send_auth_email_hook(request: Request):
+async def send_auth_email_hook(request: Request, background_tasks: BackgroundTasks):
     payload=await request.body()
     if len(payload)>64_000: raise HTTPException(status_code=413,detail="Email hook payload is too large")
     event=verify_auth_hook(payload,request.headers)
@@ -138,7 +144,7 @@ async def send_auth_email_hook(request: Request):
         subject=labels.get(action,"ResearchIQ account verification")
         text=f"Use this secure link to continue: {link}\nIf you did not request this, ignore this email."
         html=f'<p>Use this secure link to continue:</p><p><a href="{link}">Continue to ResearchIQ</a></p><p>If you did not request this, ignore this email.</p>'
-    send_auth_email(recipient,subject,text,html)
+    background_tasks.add_task(deliver_auth_email,recipient,subject,text,html)
     return {}
 
 @app.post("/process")
