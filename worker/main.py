@@ -88,11 +88,12 @@ def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
     host=os.getenv("SMTP_HOST", "smtp.gmail.com")
     port=int(os.getenv("SMTP_PORT", "587"))
     username=os.getenv("SMTP_USERNAME", "")
-    password=os.getenv("SMTP_PASSWORD", "")
+    password="".join(os.getenv("SMTP_PASSWORD", "").split())
     sender=os.getenv("SMTP_FROM_EMAIL", username)
     use_ssl=os.getenv("SMTP_USE_SSL", "false").lower()=="true"
     use_tls=os.getenv("SMTP_USE_TLS", "true").lower()=="true"
-    if not all([host,username,password,sender]): raise HTTPException(status_code=503, detail="Email delivery is not configured")
+    missing=[name for name,value in (("SMTP_USERNAME",username),("SMTP_PASSWORD",password),("SMTP_FROM_EMAIL",sender)) if not value]
+    if missing: raise RuntimeError("Missing Render environment variables: "+", ".join(missing))
     message=EmailMessage()
     message["Subject"]=subject
     message["From"]=sender
@@ -107,14 +108,18 @@ def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
             with smtplib.SMTP(host,port,timeout=20) as smtp:
                 if use_tls: smtp.starttls()
                 smtp.login(username,password);smtp.send_message(message)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise RuntimeError("Gmail rejected SMTP credentials. Check SMTP_USERNAME and the Google App Password.") from exc
+    except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, TimeoutError, OSError) as exc:
+        raise RuntimeError("Could not connect to Gmail SMTP. Check SMTP_HOST, SMTP_PORT, and TLS settings.") from exc
     except Exception as exc:
-        raise RuntimeError("Email delivery failed") from exc
+        raise RuntimeError("SMTP send failed ("+type(exc).__name__+").") from exc
 
 def deliver_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
     try:
         send_auth_email(recipient,subject,text,html)
-    except Exception:
-        print("[auth-email] delivery failed")
+    except Exception as exc:
+        print(f"[auth-email] {exc}")
 
 @app.post("/auth/send-email-hook")
 async def send_auth_email_hook(request: Request, background_tasks: BackgroundTasks):
