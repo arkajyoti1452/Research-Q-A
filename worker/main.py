@@ -1,8 +1,9 @@
-import os, re, hashlib, time
+import os, re, hashlib, time, hmac, base64, json, smtplib
+from email.message import EmailMessage
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 import fitz
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel
 from supabase import create_client
 from google import genai
@@ -63,6 +64,82 @@ def update_status(supabase: Any,paper_id: str,paper_patch: dict[str,Any],job_pat
 
 @app.get("/health")
 def health(): return {"status":"ok"}
+
+def verify_auth_hook(payload: bytes, headers: Any) -> dict[str, Any]:
+    secret=os.getenv("SUPABASE_AUTH_HOOK_SECRET", "")
+    if not secret: raise HTTPException(status_code=503, detail="Email hook is not configured")
+    secret_value=secret.removeprefix("v1,whsec_")
+    try: key=base64.b64decode(secret_value, validate=True)
+    except Exception: raise HTTPException(status_code=503, detail="Email hook secret is invalid")
+    hook_id=headers.get("webhook-id", "")
+    timestamp=headers.get("webhook-timestamp", "")
+    signature=headers.get("webhook-signature", "")
+    try:
+        if abs(time.time()-int(timestamp))>300: raise ValueError("stale")
+    except Exception: raise HTTPException(status_code=401, detail="Invalid email hook signature")
+    signed=f"{hook_id}.{timestamp}.".encode()+payload
+    expected=base64.b64encode(hmac.new(key,signed,hashlib.sha256).digest()).decode()
+    valid=any(hmac.compare_digest(item.removeprefix("v1,"),expected) for item in signature.split())
+    if not valid: raise HTTPException(status_code=401, detail="Invalid email hook signature")
+    try: return json.loads(payload)
+    except Exception: raise HTTPException(status_code=400, detail="Invalid email hook payload")
+
+def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
+    host=os.getenv("SMTP_HOST", "smtp.gmail.com")
+    port=int(os.getenv("SMTP_PORT", "587"))
+    username=os.getenv("SMTP_USERNAME", "")
+    password=os.getenv("SMTP_PASSWORD", "")
+    sender=os.getenv("SMTP_FROM_EMAIL", username)
+    use_ssl=os.getenv("SMTP_USE_SSL", "false").lower()=="true"
+    use_tls=os.getenv("SMTP_USE_TLS", "true").lower()=="true"
+    if not all([host,username,password,sender]): raise HTTPException(status_code=503, detail="Email delivery is not configured")
+    message=EmailMessage()
+    message["Subject"]=subject
+    message["From"]=sender
+    message["To"]=recipient
+    message.set_content(text)
+    message.add_alternative(html, subtype="html")
+    try:
+        if use_ssl:
+            with smtplib.SMTP_SSL(host,port,timeout=20) as smtp:
+                smtp.login(username,password);smtp.send_message(message)
+        else:
+            with smtplib.SMTP(host,port,timeout=20) as smtp:
+                if use_tls: smtp.starttls()
+                smtp.login(username,password);smtp.send_message(message)
+    except Exception:
+        raise HTTPException(status_code=502, detail="Email delivery failed")
+
+@app.post("/auth/send-email-hook")
+async def send_auth_email_hook(request: Request):
+    payload=await request.body()
+    if len(payload)>64_000: raise HTTPException(status_code=413,detail="Email hook payload is too large")
+    event=verify_auth_hook(payload,request.headers)
+    user=event.get("user") or {}
+    email_data=event.get("email_data") or {}
+    recipient=user.get("email")
+    action=email_data.get("email_action_type")
+    if not recipient or not action: raise HTTPException(status_code=400,detail="Email hook payload is incomplete")
+    token=str(email_data.get("token") or "")
+    site_url=str(email_data.get("site_url") or os.getenv("NEXT_PUBLIC_SITE_URL", "" )).rstrip("/")
+    if action=="signup":
+        subject="Verify your ResearchIQ account"
+        text=f"Welcome to ResearchIQ.\n\nYour email verification code is {token}. It expires according to your Supabase Auth settings. Do not share this code.\n"
+        html=f'''<!doctype html><html><body style="margin:0;background:#f5f6f8;font-family:Arial,sans-serif;color:#182033"><main style="max-width:520px;margin:32px auto;padding:32px;background:#fff;border:1px solid #e2e6ed;border-radius:16px"><p style="font-weight:bold;color:#40588e">ResearchIQ</p><h1 style="font-size:24px">Verify your email</h1><p>Use this code to confirm your ResearchIQ account.</p><p style="padding:18px;background:#f4f6fb;border-radius:12px;text-align:center;font-size:32px;font-weight:700;letter-spacing:8px">{token}</p><p>This code expires according to your Supabase Auth settings. Never share it with anyone.</p><p style="color:#687386;font-size:13px">If you did not create this account, you can ignore this email.</p></main></body></html>'''
+    else:
+        token_hash=str(email_data.get("token_hash") or "")
+        redirect_to=str(email_data.get("redirect_to") or site_url)
+        if not token_hash or not site_url: raise HTTPException(status_code=400,detail="Email action link is unavailable")
+        supabase_url=os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL", "")
+        if not supabase_url: raise HTTPException(status_code=503,detail="Supabase URL is not configured")
+        from urllib.parse import urlencode
+        link=f"{supabase_url.rstrip('/')}/auth/v1/verify?{urlencode({'token':token_hash,'type':action,'redirect_to':redirect_to})}"
+        labels={"recovery":"Reset your ResearchIQ password","magiclink":"Sign in to ResearchIQ","invite":"Accept your ResearchIQ invitation","email_change":"Confirm your email change"}
+        subject=labels.get(action,"ResearchIQ account verification")
+        text=f"Use this secure link to continue: {link}\nIf you did not request this, ignore this email."
+        html=f'<p>Use this secure link to continue:</p><p><a href="{link}">Continue to ResearchIQ</a></p><p>If you did not request this, ignore this email.</p>'
+    send_auth_email(recipient,subject,text,html)
+    return {}
 
 @app.post("/process")
 def process(job:ProcessJob,x_worker_secret:str|None=Header(default=None)):

@@ -32,6 +32,18 @@ The worker is deliberately separate from Vercel request execution so PDF extract
 - `MAX_UPLOAD_MB`: server-side upload bound (default 50).
 - Worker also accepts `SUPABASE_URL`.
 
+## Email OTP delivery
+
+Signup OTPs are generated and verified by Supabase Auth. The existing FastAPI worker receives Supabase's signed Send Email Hook and sends the OTP through Gmail SMTP using Python's standard library. This avoids a second Flask application and any extra Python mail package. Use a Gmail app password, never the normal account password. Gmail has sending limits, so this free setup is for development and low-volume use.
+
+1. In the Google account used as the sender, turn on two-step verification and create an app password. Put the sender address in `SMTP_USERNAME` and `SMTP_FROM_EMAIL`, and the app password in `SMTP_PASSWORD` in Render's worker environment. Keep `SMTP_HOST=smtp.gmail.com`, port `587`, TLS `true`, and SSL `false`.
+2. In Render, add `SUPABASE_AUTH_HOOK_SECRET` after creating the Send Email hook in Supabase. Keep SMTP and hook secrets only in Render. The values in `.env.example` are names and defaults, not credentials.
+3. In Supabase, open **Authentication → Hooks**, add an HTTPS **Send Email** hook pointing to `https://<your-render-service>/auth/send-email-hook`, generate a signing secret, and use the same secret in Render. The hook checks Supabase's signed request before reading the generated OTP.
+4. In **Authentication → Sign In / Providers → Email**, keep email signups and **Confirm email** enabled. Set the OTP length to 6 and set an expiry that matches your desired policy. Add your local and Vercel URLs under the allowed redirect URLs.
+5. Redeploy the Render worker, then test signup with an email you can access. Supabase's resend cooldown and OTP expiry remain enforced by Supabase Auth.
+
+The hook sends the Supabase-generated code for signup. Other Supabase auth email actions use Supabase's signed token hash link so password recovery continues to use its existing link flow. Do not log the hook payload because it contains active verification material.
+
 ### Deployment checklist
 
 1. Push this project to a private GitHub repository. `.env.local` is excluded by `.gitignore`; do not add credentials to Git.
