@@ -1,5 +1,4 @@
-import os, re, hashlib, time, hmac, base64, json, smtplib
-from email.message import EmailMessage
+import os, re, hashlib, time, hmac, base64, json, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 import fitz
@@ -85,41 +84,36 @@ def verify_auth_hook(payload: bytes, headers: Any) -> dict[str, Any]:
     except Exception: raise HTTPException(status_code=400, detail="Invalid email hook payload")
 
 def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
-    host=os.getenv("SMTP_HOST", "smtp.gmail.com")
-    port=int(os.getenv("SMTP_PORT", "587"))
-    username=os.getenv("SMTP_USERNAME", "")
-    password="".join(os.getenv("SMTP_PASSWORD", "").split())
-    sender=os.getenv("SMTP_FROM_EMAIL", username)
-    use_ssl=os.getenv("SMTP_USE_SSL", "false").lower()=="true"
-    use_tls=os.getenv("SMTP_USE_TLS", "true").lower()=="true"
-    missing=[name for name,value in (("SMTP_USERNAME",username),("SMTP_PASSWORD",password),("SMTP_FROM_EMAIL",sender)) if not value]
+    api_key=os.getenv("MAILJET_API_KEY", "")
+    api_secret=os.getenv("MAILJET_API_SECRET", "")
+    sender=os.getenv("MAILJET_FROM_EMAIL", "")
+    sender_name=os.getenv("MAILJET_FROM_NAME", "ResearchIQ")
+    missing=[name for name,value in (("MAILJET_API_KEY",api_key),("MAILJET_API_SECRET",api_secret),("MAILJET_FROM_EMAIL",sender)) if not value]
     if missing: raise RuntimeError("Missing Render environment variables: "+", ".join(missing))
-    message=EmailMessage()
-    message["Subject"]=subject
-    message["From"]=sender
-    message["To"]=recipient
-    message.set_content(text)
-    message.add_alternative(html, subtype="html")
+    body={"Messages":[{"From":{"Email":sender,"Name":sender_name},"To":[{"Email":recipient}],"Subject":subject,"TextPart":text,"HTMLPart":html}]}
+    auth=base64.b64encode(f"{api_key}:{api_secret}".encode()).decode()
+    request=urllib.request.Request(
+        "https://api.mailjet.com/v3.1/send",
+        data=json.dumps(body).encode(),
+        headers={"Authorization":"Basic "+auth,"Content-Type":"application/json","Accept":"application/json"},
+        method="POST",
+    )
     try:
-        if use_ssl:
-            with smtplib.SMTP_SSL(host,port,timeout=20) as smtp:
-                smtp.login(username,password);smtp.send_message(message)
-        else:
-            with smtplib.SMTP(host,port,timeout=20) as smtp:
-                if use_tls: smtp.starttls()
-                smtp.login(username,password);smtp.send_message(message)
-    except smtplib.SMTPAuthenticationError as exc:
-        raise RuntimeError("Gmail rejected SMTP credentials. Check SMTP_USERNAME and the Google App Password.") from exc
-    except (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected, TimeoutError, OSError) as exc:
-        raise RuntimeError("Could not connect to Gmail SMTP. Check SMTP_HOST, SMTP_PORT, and TLS settings.") from exc
-    except Exception as exc:
-        raise RuntimeError("SMTP send failed ("+type(exc).__name__+").") from exc
+        with urllib.request.urlopen(request,timeout=12) as response:
+            result=json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Mailjet rejected the email request (HTTP {exc.code}). Check the API key and verified sender address.") from exc
+    except (urllib.error.URLError,TimeoutError,OSError) as exc:
+        raise RuntimeError("Could not connect to the Mailjet HTTPS API.") from exc
+    messages=result.get("Messages",[]) if isinstance(result,dict) else []
+    if not messages or messages[0].get("Status")!="success":
+        raise RuntimeError("Mailjet did not accept the email request.")
 
 def deliver_auth_email(recipient: str, subject: str, text: str, html: str, action: str) -> None:
     try:
         send_auth_email(recipient,subject,text,html)
         recipient_domain=recipient.rsplit("@",1)[-1] if "@" in recipient else "unknown"
-        print(f"[auth-email] SMTP accepted {action} message (recipient_domain={recipient_domain})",flush=True)
+        print(f"[auth-email] Mailjet accepted {action} message (recipient_domain={recipient_domain})",flush=True)
     except Exception as exc:
         print(f"[auth-email] delivery failed: {exc}",flush=True)
 

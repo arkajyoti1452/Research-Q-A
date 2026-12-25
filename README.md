@@ -19,7 +19,7 @@ Requirements: Node.js 20.9+, Python 3.11+, a Supabase project (Auth, Storage, Po
 3. Install and run Next.js: `npm ci`, `npm run dev`.
 4. Install the worker: `python -m venv .venv`; activate it; `pip install -r worker/requirements.txt`; set worker environment variables; `uvicorn main:app --app-dir worker --host 0.0.0.0 --port 8000`.
 
-The worker is deliberately separate from Vercel request execution so PDF extraction and embedding do not depend on serverless request duration. Worker endpoints use `X-Worker-Secret`; set the same high-entropy value in both services. In production, deploy the worker first on Render using the root `render.yaml` Blueprint, then set the worker's Supabase URL, service role, Gemini key and worker secret in Render. Deploy the Next.js app on Vercel and set the worker URL and matching secret there. Confirm the worker's `/health` endpoint returns successfully before trying uploads.
+The worker is deliberately separate from Vercel request execution so PDF extraction and embedding do not depend on serverless request duration. Worker endpoints use `X-Worker-Secret`; set the same high-entropy value in both services. For the Render Web Service, use the repository root, build command `pip install -r worker/requirements.txt`, and start command `uvicorn main:app --app-dir worker --host 0.0.0.0 --port $PORT`. Configure the worker's Supabase URL, service role, Gemini key, Mailjet credentials, hook secret and worker secret in Render. Deploy the Next.js app on Vercel and set the worker URL and matching secret there. Confirm the worker's `/health` endpoint returns successfully before trying uploads.
 
 ## Environment variables
 
@@ -34,25 +34,25 @@ The worker is deliberately separate from Vercel request execution so PDF extract
 
 ## Email OTP delivery
 
-Signup OTPs are generated and verified by Supabase Auth. The existing FastAPI worker receives Supabase's signed Send Email Hook and sends the OTP through Gmail SMTP using Python's standard library. This avoids a second Flask application and any extra Python mail package. Use a Gmail app password, never the normal account password. Gmail has sending limits, so this free setup is for development and low-volume use.
+Signup OTPs are generated and verified by Supabase Auth. The FastAPI worker receives Supabase's signed Send Email Hook and sends the generated code through Mailjet's HTTPS API. This works from Render Free, which blocks outbound SMTP ports. Mailjet's free tier is subject to its published daily/monthly limits and account controls. A sender address must be verified; using a Gmail sender can have poorer deliverability than an authenticated domain.
 
-1. In the Google account used as the sender, turn on two-step verification and create an app password. Put the sender address in `SMTP_USERNAME` and `SMTP_FROM_EMAIL`, and the app password in `SMTP_PASSWORD` in Render's worker environment. Keep `SMTP_HOST=smtp.gmail.com`, port `587`, TLS `true`, and SSL `false`.
-2. In Render, add `SUPABASE_AUTH_HOOK_SECRET` after creating the Send Email hook in Supabase. Keep SMTP and hook secrets only in Render. The values in `.env.example` are names and defaults, not credentials.
+1. Create a Mailjet account, add a sender address you control, and complete the verification email. In **Account settings → API Key Management**, create or copy the API key and secret. Keep both private.
+2. In Render's worker environment, add `MAILJET_API_KEY`, `MAILJET_API_SECRET`, `MAILJET_FROM_EMAIL` (the exact verified sender), and optionally `MAILJET_FROM_NAME` (`ResearchIQ`). Also add `SUPABASE_AUTH_HOOK_SECRET` after creating the Send Email hook in Supabase. Keep all these values server-side; `.env.example` contains only variable names.
 3. In Supabase, open **Authentication → Hooks**, add an HTTPS **Send Email** hook pointing to `https://<your-render-service>/auth/send-email-hook`, generate a signing secret, and use the same secret in Render. The hook checks Supabase's signed request before reading the generated OTP.
 4. In **Authentication → Sign In / Providers → Email**, keep email signups and **Confirm email** enabled. Set the OTP length to 6 and set an expiry that matches your desired policy. Add your local and Vercel URLs under the allowed redirect URLs.
-5. Redeploy the Render worker, then test signup with an email you can access. Supabase's resend cooldown and OTP expiry remain enforced by Supabase Auth.
+5. Redeploy the Render worker, then test signup with an email you can access. Render logs should show `[auth-email] Mailjet accepted signup message` when the provider accepts the request, or a safe failure reason. Supabase's resend cooldown and OTP expiry remain enforced by Supabase Auth.
 
 The hook sends the Supabase-generated code for signup. Other Supabase auth email actions use Supabase's signed token hash link so password recovery continues to use its existing link flow. Do not log the hook payload because it contains active verification material.
 
 ### Deployment checklist
 
 1. Push this project to a private GitHub repository. `.env.local` is excluded by `.gitignore`; do not add credentials to Git.
-2. In Render, create a Blueprint from that repository and use the root `render.yaml`. Supply `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, and a strong random `WORKER_SECRET` when prompted. Copy the resulting `https://...onrender.com` service URL.
+2. In Render, create a **Web Service** from that repository. Use root directory `/`, build command `pip install -r worker/requirements.txt`, and start command `uvicorn main:app --app-dir worker --host 0.0.0.0 --port $PORT`. Set `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `WORKER_SECRET`, `SUPABASE_AUTH_HOOK_SECRET`, and the `MAILJET_*` values in the service environment. Copy the resulting `https://...onrender.com` service URL.
 3. In Vercel, import the same repository as a Next.js project. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`, `PYTHON_SERVICE_URL` (the Render URL), and `WORKER_SECRET` (the exact same value as Render). Set them for Production; add Preview values only if preview deployments should access the same services.
 4. Deploy the Vercel project. Add the production URL to Supabase Authentication's allowed redirect URLs and configure the site's email redirect URL. Redeploy after changing environment values.
 5. Verify sign-in, `/health` on Render, PDF upload and processing, grounded chat, and deletion in the production app.
 
-Vercel deploys Next.js projects from an imported Git repository or the Vercel CLI, and environment variable changes require a new deployment ([Vercel deployment environments](https://vercel.com/docs/deployments/environments), [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)). Render reads the root `render.yaml` as a Blueprint and prompts for `sync: false` secrets during initial setup ([Render Blueprint specification](https://render.com/docs/blueprint-spec)).
+Vercel deploys Next.js projects from an imported Git repository or the Vercel CLI, and environment variable changes require a new deployment ([Vercel deployment environments](https://vercel.com/docs/deployments/environments), [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)).
 
 ## Limits and verification
 

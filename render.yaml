@@ -18,17 +18,11 @@ services:
         sync: false
       - key: SUPABASE_AUTH_HOOK_SECRET
         sync: false
-      - key: SMTP_HOST
-        value: smtp.gmail.com
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
+      - key: MAILJET_API_KEY
         sync: false
-      - key: SMTP_PASSWORD
+      - key: MAILJET_API_SECRET
         sync: false
-      - key: SMTP_FROM_EMAIL
+      - key: MAILJET_FROM_EMAIL
         sync: false
-      - key: SMTP_USE_TLS
-        value: "true"
-      - key: SMTP_USE_SSL
-        value: "false"
+      - key: MAILJET_FROM_NAME
+        value: ResearchIQ
