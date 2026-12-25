@@ -10,6 +10,8 @@ export async function createClient() {
 export async function requireUser() {
   const supabase = await createClient();
   const { data: { user }, error } = await supabase.auth.getUser();
-  if (error || !user) return { supabase, user: null };
+  // A session alone is insufficient when Supabase email confirmation is enabled.
+  // Treat unverified users exactly like signed-out users at every protected API.
+  if (error || !user || !user.email_confirmed_at) return { supabase, user: null };
   return { supabase, user };
 }

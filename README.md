@@ -42,6 +42,22 @@ The worker is deliberately separate from Vercel request execution so PDF extract
 
 Vercel deploys Next.js projects from an imported Git repository or the Vercel CLI, and environment variable changes require a new deployment ([Vercel deployment environments](https://vercel.com/docs/deployments/environments), [Vercel environment variables](https://vercel.com/docs/environment-variables/managing-environment-variables)). Render reads the root `render.yaml` as a Blueprint and prompts for `sync: false` secrets during initial setup ([Render Blueprint specification](https://render.com/docs/blueprint-spec)).
 
+## Email OTP signup
+
+Signup uses Supabase Auth's built-in confirmation OTP. The browser calls `signUp`, verifies the six-digit code with `verifyOtp({ email, token, type: "email" })`, and requests a new signup email through `resend({ type: "signup", email })`. OTP expiry, one-time use, delivery and server-side throttling remain owned by Supabase Auth. No custom OTP database or SMTP secret is needed in this application.
+
+Before enabling signup in a hosted Supabase project:
+
+1. In **Authentication → Sign In / Providers → Email**, enable email and password sign-in and turn on **Confirm email**. Keep email auto-confirm disabled.
+2. In **Authentication → Emails → Confirm signup**, use a branded HTML message with the code placeholder `{{ .Token }}`. Do not leave a confirmation-link variable in that template if you want code entry as the only signup path. A minimal message can say “Your ResearchIQ verification code is” followed by `{{ .Token }}`, then state that the code is private and expires soon.
+3. In the email OTP settings, set expiry to **600 seconds** (10 minutes). Supabase's default is longer. The frontend resend timer is 60 seconds and Supabase enforces its own sending cooldown and rate limits.
+4. Configure custom SMTP in **Authentication → Emails → SMTP Settings** using credentials from a transactional mail provider. Supabase's built-in SMTP is restricted to project-team email addresses and low send limits, so it is not suitable for general user registration. Keep SMTP credentials in Supabase only, never in `.env.local`, Vercel, or the browser bundle.
+5. Test with an email address outside the project team, confirm the six-digit code arrives, and verify that a bad or expired code is rejected. Check the junk folder and SMTP provider delivery logs if it does not arrive.
+
+No new application environment variables are required. Existing `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` are used by the client. The server-side `SUPABASE_SERVICE_ROLE_KEY` remains private and is not involved in the OTP flow. Vercel needs the existing Supabase URL and anon key for both Production and Preview if testing there. No Render configuration or database migration is required for signup OTP.
+
+Verification is also enforced by the server-side `requireUser` helper used by protected pages and API handlers. Signup does not navigate to the dashboard until Supabase returns a confirmed user and session. Password recovery continues to use its separate existing flow.
+
 ## Limits and verification
 
 Scanned PDFs are detected and marked failed with a clear OCR-not-configured reason; no OCR service is silently invoked. Very large embedding jobs are synchronous within the worker endpoint, so deploy with an appropriate Render instance/timeout and add a durable queue before high-volume use. Render Free services sleep when idle, so the first request can be delayed while the instance wakes; an always-on plan removes that cold-start delay. Embeddings are grouped in requests of 24 and chunk rows are written in groups of 100. The SQL schema and worker both use 1536-dimensional Gemini embeddings; keep worker output dimensionality and schema aligned.

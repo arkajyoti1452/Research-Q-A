@@ -6,8 +6,12 @@ const allowed = new Set(["image/png", "image/jpeg", "image/webp"]);
 export async function POST(request: Request) {
   try {
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    const { supabase } = await requireUser();
-    const { data: { user } } = token ? await supabase.auth.getUser(token) : await supabase.auth.getUser();
+    const { supabase, user: sessionUser } = await requireUser();
+    let user = sessionUser;
+    if (token) {
+      const result = await supabase.auth.getUser(token);
+      user = result.data.user?.email_confirmed_at ? result.data.user : null;
+    }
     if (!user) return NextResponse.json({ error: "Your session expired. Sign in again." }, { status: 401 });
     const admin = createAdminClient();
     const form = await request.formData();

@@ -13,8 +13,12 @@ async function ensureProfile(supabase: Awaited<ReturnType<typeof requireUser>>["
 export async function GET(request: Request) {
   try {
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    const { supabase } = await requireUser();
-    const { data: { user } } = token ? await supabase.auth.getUser(token) : await supabase.auth.getUser();
+    const { supabase, user: sessionUser } = await requireUser();
+    let user = sessionUser;
+    if (token) {
+      const result = await supabase.auth.getUser(token);
+      user = result.data.user?.email_confirmed_at ? result.data.user : null;
+    }
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const admin = createAdminClient();
     return NextResponse.json({ profile: { ...await ensureProfile(admin, user), email: user.email } });
@@ -23,8 +27,12 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-    const { supabase } = await requireUser();
-    const { data: { user } } = token ? await supabase.auth.getUser(token) : await supabase.auth.getUser();
+    const { supabase, user: sessionUser } = await requireUser();
+    let user = sessionUser;
+    if (token) {
+      const result = await supabase.auth.getUser(token);
+      user = result.data.user?.email_confirmed_at ? result.data.user : null;
+    }
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const admin = createAdminClient();
     const body = await request.json();
