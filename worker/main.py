@@ -115,11 +115,13 @@ def send_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
     except Exception as exc:
         raise RuntimeError("SMTP send failed ("+type(exc).__name__+").") from exc
 
-def deliver_auth_email(recipient: str, subject: str, text: str, html: str) -> None:
+def deliver_auth_email(recipient: str, subject: str, text: str, html: str, action: str) -> None:
     try:
         send_auth_email(recipient,subject,text,html)
+        recipient_domain=recipient.rsplit("@",1)[-1] if "@" in recipient else "unknown"
+        print(f"[auth-email] SMTP accepted {action} message (recipient_domain={recipient_domain})",flush=True)
     except Exception as exc:
-        print(f"[auth-email] {exc}")
+        print(f"[auth-email] delivery failed: {exc}",flush=True)
 
 @app.post("/auth/send-email-hook")
 async def send_auth_email_hook(request: Request, background_tasks: BackgroundTasks):
@@ -149,7 +151,7 @@ async def send_auth_email_hook(request: Request, background_tasks: BackgroundTas
         subject=labels.get(action,"ResearchIQ account verification")
         text=f"Use this secure link to continue: {link}\nIf you did not request this, ignore this email."
         html=f'<p>Use this secure link to continue:</p><p><a href="{link}">Continue to ResearchIQ</a></p><p>If you did not request this, ignore this email.</p>'
-    background_tasks.add_task(deliver_auth_email,recipient,subject,text,html)
+    background_tasks.add_task(deliver_auth_email,recipient,subject,text,html,action)
     return {}
 
 @app.post("/process")
